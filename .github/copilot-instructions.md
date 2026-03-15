@@ -1,8 +1,16 @@
+<!--
+ * @Description: 
+ * @Author: pop
+ * @E-mail: pop929@qq.com
+ * @Date: 2026-02-16 18:19:03
+ * @Version: 1.0.1
+ * @LastEditTime: 2026-03-08 16:42:23
+-->
 # Copilot 指令（ImageETL）
 
 ## 现状与“真相来源”
 - 当前仓库实现非常精简：`src/__main__.py` 为空；主要以设计文档为准。
-- 编码前先阅读：`docs/00_Global_Architecture.md`、`docs/01_Bootstrap_and_Config.md`、`docs/需求规格说明书 (SRS).md`。
+- 编码前先阅读：`docs/00_Global_Architecture.md`、`docs/需求规格说明书 (SRS).md`。
 
 ## 核心架构原则（实现时必须遵守）
 - **双主权**：文件系统是最终真相（Disk is Truth），数据库只是索引/缓存（DB is Index）。DB 与 FS 冲突时以 FS 为准，靠 `maintain --repair` 重建索引。
@@ -36,3 +44,8 @@
 ## 对 AI 代理的工作方式要求
 - 若需要新增命令/模块：先对齐 SRS 中的工作区结构（`.image_etl/metadata.db`、`.image_etl/.lock`、`Inbox/`、`Library/`、`Review/`、`_Trash/`）。
 - 检测到“影子库冲突/锁冲突”时：**停止并输出清晰错误**，让用户手工决策（不要自动删除/覆盖）。
+
+## 注释规范
+- 关键函数和关键步骤必须使用注释简要的说明逻辑
+- 所有注释必须使用中文
+- Python函数类注释标准：使用 Google Style + Type Hints

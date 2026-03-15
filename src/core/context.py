@@ -8,9 +8,13 @@ from .exceptions import (
     ConfigError,
     ConfigFileMissingError,
     ConfigValidationError,
+    DatabaseConnectionError,
     InvalidWorkspaceError,
+    ShadowConflictError,
 )
 from .logging import initialize_logging
+from ..infrastructure.db import DatabaseManager
+from ..infrastructure.fs_shadow import ShadowController
 from ..infrastructure.system import HardwareCheck, LockManager
 
 
@@ -20,6 +24,9 @@ class WorkspaceContext:
     Attributes:
         runtime: 来自 CLI 的运行时配置。
         app: 从 config.yaml 加载的静态配置根模型。
+        db_manager: 未来用于管理活动数据库句柄的运行时对象。
+        shadow_controller: 未来用于管理影子库生命周期的运行时对象。
+        active_db_path: 当前会话实际使用的数据库路径。
     """
 
     def __init__(self, runtime_cfg: RuntimeConfig, app_cfg: AppConfig):
@@ -32,7 +39,11 @@ class WorkspaceContext:
 
         self.runtime = runtime_cfg
         self.app = app_cfg
+        self.db_manager: DatabaseManager | None = None
+        self.shadow_controller: ShadowController | None = None
+        self.active_db_path = runtime_cfg.metadata_db_path
         self._lock_manager: LockManager | None = None
+        self._shadow_commit_enabled = False
 
     @classmethod
     @contextmanager
@@ -49,6 +60,8 @@ class WorkspaceContext:
             InvalidWorkspaceError: 工作区目录结构非法。
             ConfigError: 配置缺失、依赖缺失或读取失败。
             ConfigValidationError: 配置内容无法通过解析或模型校验。
+            ShadowConflictError: 后续阶段挂载影子库时发现冲突。
+            DatabaseConnectionError: 后续阶段接入数据库时连接或初始化失败。
             SystemExit: 设备校验失败时立即退出。
         """
 
@@ -64,20 +77,110 @@ class WorkspaceContext:
         context._lock_manager = lock_manager
 
         try:
+            context._initialize_runtime_resources()
+            context._shadow_commit_enabled = True
             yield context
         finally:
-            if context._lock_manager is not None:
-                context._lock_manager.release()
-                context._lock_manager = None
+            context._teardown_runtime_resources()
 
     def get_db_connection_string(self) -> str:
-        """返回当前工作区的 SQLite 连接串。
+        """返回当前会话活动数据库的 SQLite 连接串。
 
         Returns:
-            str: 指向 metadata.db 的 SQLAlchemy 连接串。
+            str: 指向活动数据库文件的 SQLAlchemy 连接串。
         """
 
-        return f"sqlite:///{self.runtime.metadata_db_path.as_posix()}"
+        return f"sqlite:///{self.active_db_path.as_posix()}"
+
+    @property
+    def active_db_mode(self) -> str:
+        """返回当前会话活动数据库模式。"""
+
+        if self.shadow_controller is not None:
+            return "shadow"
+        return "direct"
+
+    def _teardown_runtime_resources(self) -> None:
+        """按固定顺序释放 Phase 2 运行时资源边界。"""
+
+        pending_error: Exception | None = None
+
+        try:
+            self._dispose_database_manager()
+        except Exception as exc:
+            pending_error = exc
+
+        if pending_error is None:
+            try:
+                self._commit_shadow_database()
+            except Exception as exc:
+                pending_error = exc
+
+        try:
+            self._release_lock()
+        except Exception as exc:
+            if pending_error is None:
+                pending_error = exc
+
+        if pending_error is not None:
+            raise pending_error
+
+    def _initialize_runtime_resources(self) -> None:
+        """按 Phase 2 顺序挂载影子库并初始化数据库。"""
+
+        self.active_db_path = self._resolve_active_db_path()
+        self.db_manager = DatabaseManager(self.active_db_path)
+
+    def _resolve_active_db_path(self) -> Path:
+        """根据运行时配置解析当前会话实际使用的数据库路径。"""
+
+        source_db_path = self.runtime.metadata_db_path
+
+        if not self.runtime.shadow_mode:
+            self.shadow_controller = None
+            return source_db_path
+
+        shadow_controller = ShadowController(self.app.workspace.uid)
+        active_db_path = shadow_controller.stage(source_db_path)
+        self.shadow_controller = shadow_controller
+        return active_db_path
+
+    def _dispose_database_manager(self) -> None:
+        """释放当前会话挂载的数据库资源。"""
+
+        if self.db_manager is None:
+            return
+
+        try:
+            self.db_manager.dispose()
+        finally:
+            self.db_manager = None
+
+    def _commit_shadow_database(self) -> None:
+        """在安全释放数据库句柄后执行影子库回写。"""
+
+        if not self._shadow_commit_enabled:
+            self.shadow_controller = None
+            return
+        if self.shadow_controller is None:
+            return
+
+        try:
+            self.shadow_controller.commit(self.runtime.metadata_db_path)
+        finally:
+            self.shadow_controller = None
+            self._shadow_commit_enabled = False
+
+    def _release_lock(self) -> None:
+        """释放当前工作区锁。"""
+
+        if self._lock_manager is None:
+            return
+
+        try:
+            self._lock_manager.release()
+        finally:
+            self._lock_manager = None
 
     @classmethod
     def load_app_config(cls, runtime_cfg: RuntimeConfig) -> AppConfig:

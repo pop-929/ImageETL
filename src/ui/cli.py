@@ -76,7 +76,7 @@ def run(
     ai_concurrency: Annotated[int, typer.Option(help="AI inference concurrency")] = 1,
     shadow_mode: Annotated[bool, typer.Option(help="Enable shadow database mode")] = False,
 ) -> None:
-    """执行 Phase 1 启动流程并输出系统就绪状态。
+    """执行 Phase 2 启动流程并输出系统就绪状态。
 
     Args:
         target: 工作区根目录。
@@ -93,13 +93,15 @@ def run(
     )
 
     with WorkspaceContext.bootstrap(runtime_cfg) as context:
-        typer.echo("Phase 1 System Ready")
+        typer.echo("Phase 2 System Ready")
         typer.echo(f"workspace_root: {context.runtime.workspace_root}")
         typer.echo(f"scenario: {context.app.workspace.scenario.value}")
         typer.echo(f"device: {context.runtime.device}")
         typer.echo(f"shadow_mode: {context.runtime.shadow_mode}")
+        typer.echo(f"active_db_mode: {context.active_db_mode}")
         typer.echo(f"ai_concurrency: {context.runtime.ai_concurrency}")
         typer.echo(f"metadata_db_path: {context.runtime.metadata_db_path}")
+        typer.echo(f"active_db_path: {context.active_db_path}")
 
 
 @app.command()
@@ -112,7 +114,7 @@ def info(
     ai_concurrency: Annotated[int, typer.Option(help="AI inference concurrency")] = 1,
     shadow_mode: Annotated[bool, typer.Option(help="Enable shadow database mode")] = False,
 ) -> None:
-    """输出工作区解析结果与环境诊断信息。
+    """输出工作区解析结果与 Phase 2 运行时诊断信息。
 
     Args:
         target: 工作区根目录。
@@ -127,26 +129,25 @@ def info(
         shadow_mode=shadow_mode,
         ai_concurrency=ai_concurrency,
     )
-    app_config = WorkspaceContext.load_app_config(runtime_cfg)
-
     if runtime_cfg.lock_file_path.exists():
         raise LockManager.build_lock_error(runtime_cfg.lock_file_path)
 
-    HardwareCheck.validate_device(runtime_cfg.device)
-
-    typer.echo("Workspace Diagnostics")
-    typer.echo(f"workspace_root: {runtime_cfg.workspace_root}")
-    typer.echo(f"config_file_path: {runtime_cfg.config_file_path}")
-    typer.echo(f"metadata_db_path: {runtime_cfg.metadata_db_path}")
-    typer.echo(f"scenario: {app_config.workspace.scenario.value}")
-    typer.echo(f"name: {app_config.workspace.name}")
-    typer.echo(f"uid: {app_config.workspace.uid}")
-    typer.echo(f"created_at: {app_config.workspace.created_at}")
-    typer.echo(f"device: {runtime_cfg.device}")
-    typer.echo("device_status: available")
-    typer.echo(f"shadow_mode: {runtime_cfg.shadow_mode}")
-    typer.echo(f"ai_concurrency: {runtime_cfg.ai_concurrency}")
-    typer.echo(f"lock_file_exists: {runtime_cfg.lock_file_path.exists()}")
+    with WorkspaceContext.bootstrap(runtime_cfg) as context:
+        typer.echo("Workspace Diagnostics")
+        typer.echo(f"workspace_root: {context.runtime.workspace_root}")
+        typer.echo(f"config_file_path: {context.runtime.config_file_path}")
+        typer.echo(f"metadata_db_path: {context.runtime.metadata_db_path}")
+        typer.echo(f"active_db_path: {context.active_db_path}")
+        typer.echo(f"active_db_mode: {context.active_db_mode}")
+        typer.echo(f"scenario: {context.app.workspace.scenario.value}")
+        typer.echo(f"name: {context.app.workspace.name}")
+        typer.echo(f"uid: {context.app.workspace.uid}")
+        typer.echo(f"created_at: {context.app.workspace.created_at}")
+        typer.echo(f"device: {context.runtime.device}")
+        typer.echo("device_status: available")
+        typer.echo(f"shadow_mode: {context.runtime.shadow_mode}")
+        typer.echo(f"ai_concurrency: {context.runtime.ai_concurrency}")
+        typer.echo(f"lock_file_exists: {context.runtime.lock_file_path.exists()}")
 
 
 def main() -> None:

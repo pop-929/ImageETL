@@ -87,3 +87,38 @@ class HardwareValidationError(WorkspaceBootstrapError):
         super().__init__(message)
         self.device = device
         self.detail = detail
+
+
+class ShadowConflictError(WorkspaceBootstrapError):
+    """影子库与工作区源库指纹不一致，必须由用户手工决策。"""
+
+    def __init__(
+        self,
+        source_db: Path,
+        shadow_db: Path,
+        detail: str | None = None,
+    ) -> None:
+        message = (
+            "影子库冲突: "
+            f"source={source_db}, shadow={shadow_db}。"
+            "检测到影子库与源库状态不一致，已按 Fail-Fast 停止。"
+            "请手工删除影子库或确认是否需要覆盖源库。"
+        )
+        if detail:
+            message = f"{message} {detail}"
+        super().__init__(message)
+        self.source_db = source_db
+        self.shadow_db = shadow_db
+        self.detail = detail
+
+
+class DatabaseConnectionError(WorkspaceBootstrapError):
+    """数据库路径校验、连接、PRAGMA 注入或初始化失败。"""
+
+    def __init__(self, db_path: Path, detail: str | None = None) -> None:
+        message = f"数据库连接失败: {db_path}"
+        if detail:
+            message = f"{message}。{detail}"
+        super().__init__(message)
+        self.db_path = db_path
+        self.detail = detail

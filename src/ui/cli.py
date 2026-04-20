@@ -15,6 +15,7 @@ from ..core.config import (
     build_default_app_config,
 )
 from ..core.context import WorkspaceContext
+from ..core.workspace_contract import ensure_init_target_ready
 from ..infrastructure.system import HardwareCheck, LockManager
 
 
@@ -45,11 +46,9 @@ def init(
     """
 
     workspace_root = target.expanduser().resolve()
-    _ensure_target_directory(workspace_root)
+    ensure_init_target_ready(workspace_root)
 
     metadata_dir = workspace_root / ".image_etl"
-    if metadata_dir.exists():
-        raise FileExistsError(f"工作区已存在: {metadata_dir}")
 
     app_config = build_default_app_config(
         name=name,
@@ -154,23 +153,6 @@ def main() -> None:
     """执行 Typer 应用入口。"""
 
     app()
-
-
-def _ensure_target_directory(workspace_root: Path) -> None:
-    """保证目标根路径可作为工作区目录使用。
-
-    Args:
-        workspace_root: 归一化后的工作区根目录。
-
-    Raises:
-        NotADirectoryError: 目标路径已存在且不是目录。
-        OSError: 目录创建失败时透传系统错误。
-    """
-
-    if workspace_root.exists() and not workspace_root.is_dir():
-        raise NotADirectoryError(f"目标路径不是目录: {workspace_root}")
-
-    workspace_root.mkdir(parents=True, exist_ok=True)
 
 
 def _create_workspace_skeleton(workspace_root: Path) -> None:

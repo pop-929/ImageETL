@@ -13,6 +13,7 @@ from .exceptions import (
     ShadowConflictError,
 )
 from .logging import initialize_logging
+from .workspace_contract import validate_runtime_workspace
 from ..infrastructure.db import DatabaseManager
 from ..infrastructure.fs_shadow import ShadowController
 from ..infrastructure.system import HardwareCheck, LockManager
@@ -203,24 +204,7 @@ class WorkspaceContext:
         metadata_dir = runtime_cfg.metadata_dir_path
         config_path = runtime_cfg.config_file_path
 
-        if not workspace_root.exists():
-            raise InvalidWorkspaceError(workspace_root, detail="工作区路径不存在。")
-        if not workspace_root.is_dir():
-            raise InvalidWorkspaceError(workspace_root, detail="工作区根路径必须是目录。")
-        if metadata_dir.exists() and not metadata_dir.is_dir():
-            raise InvalidWorkspaceError(metadata_dir, detail=".image_etl 必须是目录。")
-        if not metadata_dir.exists():
-            raise InvalidWorkspaceError(
-                workspace_root,
-                detail="缺少 .image_etl 目录，请先执行 init。",
-            )
-        if not config_path.exists():
-            raise ConfigFileMissingError(
-                config_path,
-                detail="未发现 config.yaml，请先执行 init。",
-            )
-        if not config_path.is_file():
-            raise InvalidWorkspaceError(config_path, detail="config.yaml 必须是文件。")
+        validate_runtime_workspace(workspace_root)
 
         payload = cls._read_yaml_payload(config_path)
 

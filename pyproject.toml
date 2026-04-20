@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "imageetl"
+version = "0.1.0"
+description = "ImageETL local gallery governance system"
+requires-python = ">=3.12"
+dependencies = [
+    "rich>=13,<14",
+    "typer>=0.12,<1",
+    "PyYAML>=6,<7",
+    "pydantic>=2,<3",
+    "SQLAlchemy>=2,<3",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]
+namespaces = true

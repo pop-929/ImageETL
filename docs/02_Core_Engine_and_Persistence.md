@@ -1,9 +1,19 @@
 # 02_Core_Engine_and_Persistence
 
-- **Version**: 1.4
-- **Status**: Final Draft
-- ​**Ref**: ImageETL SRS v2.2, Global Arch v2.2.3
+- **Version**: 1.5
+- **Status**: Reference
+- ​**Ref**: ImageETL SRS v2.2, Global Arch v2.3.0
 - ​**Author**: AI Architectural Strategist
+
+## 0. 文档定位 (Document Role)
+
+本文档保留 Phase 2 的设计意图、接口契约与 ADR，供后续实现和回溯设计时参考。
+
+- 当前仓库的任务顺序、阶段状态与会话进度不在此处维护，统一以项目根目录的 `task_plan.md`、`progress.md`、`findings.md` 为准。
+- 若本文与当前可执行代码冲突，以代码为准。
+- 若本文仅与当前实施先后顺序冲突，以 `task_plan.md` 为准。
+- 当前实施顺序中，`maintain --repair` 会在完整的 queue/write-behind 落地前先实现；这是执行策略调整，不改变本文对 shadow/db/schema 的设计约束。
+- 本文中的 ER 图、接口签名与流程示意只表达 Phase 2 的设计意图；当前字段命名、异常行为和资源生命周期若与 `src/infrastructure/*`、`src/core/context.py` 不一致，一律以代码为准。
 
 ## 1. 设计愿景 (Design Vision)
 
@@ -148,7 +158,7 @@ class DatabaseConnectionError(ImageETLError):
 
 ### 3.3 数据库 Schema (`src/infrastructure/db_schema.py`)
 
-使用 SQLAlchemy Core 定义物理表结构。​**Schema 即架构**，必须在此明确定义。
+使用 SQLAlchemy Core 定义物理表结构。​**Schema 即架构**，必须在此明确定义；但当前仓库的精确字段与约束应以 `src/infrastructure/db_schema.py` 为最终执行真相。
 
 ```python
 import sqlalchemy as sa

@@ -1,9 +1,19 @@
 # 01_Bootstrap_and_Config
 
-- **Version**: 1.2
-- **Status**: Final
-- ​**Ref**: ImageETL SRS v2.2, Global Arch v2.2.3
+- **Version**: 1.3
+- **Status**: Reference
+- ​**Ref**: ImageETL SRS v2.2, Global Arch v2.3.0
 - ​**Author**: AI Architectural Strategist
+
+## 0. 文档定位 (Document Role)
+
+本文档保留 Phase 1 的设计意图、接口契约与 ADR，供后续实现和回溯设计时参考。
+
+- 当前仓库的任务顺序、阶段状态与会话进度不在此处维护，统一以项目根目录的 `task_plan.md`、`progress.md`、`findings.md` 为准。
+- 若本文与当前可执行代码冲突，以代码为准。
+- 若本文仅与当前实施先后顺序冲突，以 `task_plan.md` 为准。
+- 本文不替代任务清单；它负责保存“为什么这样设计”，而不是“现在做到哪一步”。
+- 本文中的接口签名、示例代码与流程图用于表达 **design intent**；若与 `src/core/config.py`、`src/core/context.py`、`src/ui/cli.py` 的现状不一致，一律以代码为准。
 
 ## 1. 设计愿景 (Design Vision)
 
@@ -72,7 +82,7 @@ src/
 
 ## 3. 核心接口契约 (Core Interface Contracts)
 
-> ​**注意**: 本部分代码仅为接口签名定义，严禁包含具体实现逻辑（Pydantic Model 除外）。
+> ​**注意**: 本部分代码仅为设计参考签名，帮助表达边界与约束；它不是当前仓库的可执行合同。
 
 ### 3.1 配置模型 (`src/core/config.py`)
 

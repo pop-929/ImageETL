@@ -2,9 +2,9 @@
 
 # ImageETL 软件需求规格说明书 (SRS)
 
-**Version**: 2.2
+**Version**: 2.3
 
-**Status**: Ready for Implementation
+**Status**: Active Requirements Baseline
 
 **Date**: 2026-02-13
 
@@ -65,18 +65,19 @@
 
 系统采用  **“配置即命令”**  原则，不在配置文件中硬编码硬件环境，而是通过启动参数动态控制。
 
-- ​**启动命令结构**​:`python main.py [TARGET_PATH] [ACTION] [OPTIONS]`
+- ​**启动命令结构**​:`python main.py [ACTION] [TARGET_PATH] [OPTIONS]`
 - ​**核心动作 (Actions)** :
 
   - ​`init`​:  **(初始化模式)**  用于在空目录创建新工作区。
   - ​`run`​:  **(执行模式)**  用于对已有工作区执行整理任务。
   - ​`maintain`​:  **(维护模式)**  用于修复数据或更新模型。
+  - `info`: **(诊断模式)** 用于输出工作区解析结果、运行时配置与环境状态；它不参与整理主流程，但属于一等诊断入口。
 
 - ​**核心参数 (Options)** :
 
-  - ​`--device [cpu|cuda|openvino]`​:  **(必选)**  显式指定推理后端。
+  - ​`--device [cpu|cuda|openvino]`​:  **(运行态命令参数, 默认: `cpu`)**  显式指定推理后端。
 
-    - ​**Fail-Fast 机制**​: 系统启动时不进行模糊探测。若用户指定 `cuda`​ 但环境缺失驱动，直接抛出异常并退出，​**严禁自动降级**。
+    - ​**Fail-Fast 机制**​: 系统启动时不进行模糊探测。若用户指定 `cuda`​ 但环境缺失驱动，直接抛出异常并退出，​**严禁自动降级**。默认值仅用于降低启动门槛，不改变“用户一旦显式选择后端就必须严格校验”的约束。
   - ​`--shadow-mode`​:  **(可选 Flag)**  启用影子数据库模式。
 
     - 仅当指定此 Flag 时，程序在本地临时目录操作 SQLite 副本。默认为直连模式。
@@ -266,9 +267,9 @@
   - **指令**: `maintain --reindex`
   - ​**逻辑**:
 
-    - 检查 DB 中 `assets`​ 表的 `model_version` 字段。
-    - 筛选出与当前配置不一致的记录。
-    - 对这些过期记录重新运行推理管线，更新向量数据与版本号。
+    - 检查 DB 中 `asset_vectors` 表的 `model_name` 与 `update_timestamp`，并与当前工作区配置要求的模型集合进行比对。
+    - 筛选出缺失目标向量、模型标识不匹配或版本时间戳已过期的记录。
+    - 对这些过期记录重新运行推理管线，更新对应向量行，而不是污染 `assets` 主表热路径。
 - **FR-11 (孤儿索引清洗 - Orphan Pruning)**  :
 
   - ​**适用场景**​: 仅限 `scenario: agency`。
@@ -309,15 +310,27 @@ workspace:
       count_tolerance: 5            # 图片数量差异容忍阈值
 ```
 
-### 4.2 数据库表结构：`assets`
+### 4.2 数据库表结构：`assets` + `asset_vectors`
+
+主表与向量表分离，以保证 metadata 热路径与 AI 向量冷路径解耦。
+
+#### `assets`
 
 |**字段名**|**类型**|**描述**|**备注**|
 | ------| ---------| -------------------| -------------------------------------------------|
 |​`id`|INTEGER|主键|Auto Increment|
 |​`file_hash`|TEXT|xxHash64 (Unique)|Unique Index (核心去重)|
-|​`file_path`|TEXT|**相对路径** (Relative)|**POSIX Style** (System specific separator on read)|
-|​`vector_blob`|BLOB|特征向量|存储 Float16 压缩向量|
-|​`model_version`|TEXT|**模型版本标记**|用于版本控制与增量更新(e.g., "ViT-B-32/openai")|
+|​`file_path`|TEXT|**相对路径** (Relative)|**POSIX Style**，读取时再映射为系统分隔符|
 |​`status`|INTEGER|状态机标记|NORMAL(1) / TRASH(2) / DELETED(3)|
-|​`meta_json`|JSON|扩展元数据|存储如 CoserID, SourceUrl, Rating 等额外信息|
+|​`meta_json`|JSON|扩展元数据|存储如 CoserID、SourceUrl、Rating、尺寸等额外信息|
 
+#### `asset_vectors`
+
+|**字段名**|**类型**|**描述**|**备注**|
+| ------| ---------| -------------------| -------------------------------------------------|
+| `asset_id` | INTEGER | 外键 | 关联 `assets.id`，`ON DELETE CASCADE` |
+| `model_name` | TEXT | 模型标识 | 例如 `clip:ViT-B-32/openai`；用于区分不同向量来源 |
+| `vector_blob` | BLOB | 特征向量 | 存储 Float16 压缩向量 |
+| `update_timestamp` | TEXT | 更新时间戳 | 用于重建、重算与增量维护判断 |
+
+> 说明：模型身份与向量更新时间位于 `asset_vectors`，而不是 `assets` 主表；这样 `maintain --reindex` 能按模型维度增量处理，而不污染去重与路径热路径。

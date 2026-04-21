@@ -1,5 +1,96 @@
 # 进度日志
 
+## 会话：2026-04-21（Task 9）
+
+### 阶段 2：Phase 2 最小 warning 策略收敛
+- **状态：** complete
+- **执行的操作：**
+  - 使用 TDD 先补失败测试，再对 Phase 2 的低概率边界做最小修正：`tests/test_corruption_isolator.py` 新增同日同名坏图覆盖 warning 用例，`tests/test_archive_indexer.py` 新增同批次相同 hash / 疑似碰撞 warning 与 `pending_inbox_files` 统计用例。
+  - 更新 `src/infrastructure/corruption_isolator.py`：当 `_Trash/Corrupted/[Date]/<basename>` 已存在时，不改变当前 `Path.replace()` 覆盖语义，但会记录包含 source/target 的 warning，显式提醒用户坏图隔离发生覆盖。
+  - 更新 `src/infrastructure/deduplication.py`：为 `HashedInboxFile` 补充 `file_size`，供归档阶段区分同批次重复候选与疑似 hash 碰撞。
+  - 更新 `src/infrastructure/archive_indexer.py`：对同批次后续命中的相同 hash 文件不再静默跳过，而是按 `file_size` 分别记录“同批次重复候选”或“疑似 xxHash64 碰撞” warning，并把后续文件保留在 `Inbox`；当前运行只归档首个文件。
+  - 更新 `src/ui/cli.py`：`pending_inbox_files` 改为显式扫描当前 `Inbox` 中仍残留的受支持图片数，避免 defer 场景下的统计失真。
+  - 重新执行 `python3 -m unittest tests.test_corruption_isolator tests.test_archive_indexer`，确认新增 warning/统计测试通过；再执行 `python3 -W error::ResourceWarning -m unittest tests.test_end_to_end_no_ai_loop tests.test_archive_indexer tests.test_deduplication tests.test_corruption_isolator tests.test_inbox_scanner`，确认 Phase 2 相关 15/15 用例通过。
+- **创建/修改的文件：**
+  - `tests/test_corruption_isolator.py`
+  - `tests/test_archive_indexer.py`
+  - `src/infrastructure/corruption_isolator.py`
+  - `src/infrastructure/deduplication.py`
+  - `src/infrastructure/archive_indexer.py`
+  - `src/ui/cli.py`
+  - `findings.md`
+  - `progress.md`
+
+### 阶段 2：Task 9 验证无 AI 最小闭环
+- **状态：** complete
+- **执行的操作：**
+  - 使用 TDD 新增 `tests/test_end_to_end_no_ai_loop.py`，把当前阶段已落地的 Task 5-8 串成一个真实端到端场景：扫描 `Inbox`、隔离坏图、按 DB+磁盘真相去重、归档有效文件、并校验 `assets` 表最终状态。
+  - 首次执行 `python3 -m unittest tests.test_end_to_end_no_ai_loop` 时，只暴露出端到端测试对 SQLite 排序结果的错误假设，而非生产代码缺口；修正断言顺序后再次验证通过。
+  - 端到端场景覆盖了四类输入：应归档的新文件、应移入 `_Trash/Corrupted/[Date]/` 的坏图、应直接删除的重复副本、以及应被静默忽略并留在 `Inbox` 的不支持格式。
+  - 更新 `task_plan.md`：勾选 Task 9，并将阶段 2 状态从 `in_progress` 改为 `complete`。
+- **创建/修改的文件：**
+  - `tests/test_end_to_end_no_ai_loop.py`
+  - `task_plan.md`
+  - `progress.md`
+
+## 会话：2026-04-21（Task 8）
+
+### 阶段 2：Task 8 实现最小归档动作
+- **状态：** complete
+- **执行的操作：**
+  - 使用 TDD 新增 `tests/test_archive_indexer.py`，先锁定有效文件归档到 `Library/Uncategorized/`、move 后写入最小资产索引、目标重名时使用稳定后缀改名、以及 `run` 输出归档汇总的行为。
+  - 首次执行 `python3 -m unittest tests.test_archive_indexer` 时，因缺少 `src.infrastructure.archive_indexer` 且 `run` 未接入归档逻辑而失败，确认测试覆盖到待实现能力。
+  - 新增 `src/infrastructure/archive_indexer.py`，实现最小归档动作：对 Task 7 留下的 `HashedInboxFile` 先确定目标路径，再同步移动到 `Library/Uncategorized/`，成功后构造 `AssetRecord` 并按 `file_hash` 执行最小 upsert。
+  - 更新 `src/ui/cli.py`：`run` 现在串联 Task 5 扫描、Task 6 坏图隔离、Task 7 基础去重、Task 8 最小归档，并输出 `archived_inbox_files` 汇总。
+  - 目标重名时采用 `stem__{hash[:8]}.ext` 的稳定后缀策略，避免覆盖已有 `Library` 实体；若仍冲突，再追加递增序号。
+  - 更新 `task_plan.md` 勾选 Task 8；阶段 2 仍保持 `in_progress`，因为 Task 9 端到端验证尚未完成。
+- **创建/修改的文件：**
+  - `tests/test_archive_indexer.py`
+  - `src/infrastructure/archive_indexer.py`
+  - `src/ui/cli.py`
+  - `task_plan.md`
+  - `progress.md`
+
+## 会话：2026-04-21（Task 7）
+
+### 阶段 2：Task 7 实现 xxHash64 与基础去重
+- **状态：** complete
+- **执行的操作：**
+  - 使用 TDD 新增 `tests/test_deduplication.py`，先锁定真实 xxHash64 计算、命中存活 `Library/...` 实体时删除 `Inbox` 冗余副本、命中 stale 索引时继续 pending、以及 `run` 输出重复文件汇总的行为。
+  - 首次执行 `python3 -m unittest tests.test_deduplication` 时，因缺少 `src.infrastructure.deduplication` 且 `run` 未接入去重逻辑而失败，确认测试覆盖到待实现能力。
+  - 新增 `src/infrastructure/deduplication.py`，实现 `compute_xxhash64()` 与 `isolate_duplicates()`：对 Task 6 留下的有效文件按块计算 xxHash64，只读查询 `assets.file_hash`，并仅在 `status == NORMAL` 且 `Library/...` 物理文件真实存在时判定为重复并删除 `Inbox` 副本。
+  - 更新 `src/ui/cli.py`：`run` 现在串联 Task 5 扫描、Task 6 坏图隔离、Task 7 基础去重，并输出 `duplicate_inbox_files` 汇总。
+  - 更新 `pyproject.toml`，补充 `xxhash` 运行依赖声明。
+  - 修正新测试中的 schema 初始化与 sqlite 连接关闭方式：插入测试资产前先用 `DatabaseManager` 初始化 schema，并改为 `contextlib.closing(sqlite3.connect(...))` 显式关闭连接，清除 `ResourceWarning`。
+  - 更新 `task_plan.md` 勾选 Task 7；阶段 2 仍保持 `in_progress`，因为 Task 8/9 尚未完成。
+- **创建/修改的文件：**
+  - `tests/test_deduplication.py`
+  - `src/infrastructure/deduplication.py`
+  - `src/ui/cli.py`
+  - `pyproject.toml`
+  - `task_plan.md`
+  - `progress.md`
+
+## 会话：2026-04-21
+
+### 阶段 2：Task 6 实现损坏文件隔离
+- **状态：** complete
+- **执行的操作：**
+  - 使用 TDD 新增 `tests/test_corruption_isolator.py`，先锁定真实 Pillow `Image.verify()` 校验、坏图移动到 `_Trash/Corrupted/YYYY-MM-DD/`、以及 `run` 输出坏图汇总的行为。
+  - 首次执行 `python3 -m unittest tests.test_corruption_isolator` 时，因 `src.infrastructure.corruption_isolator` 尚不存在且 `run` 未接入坏图隔离而失败，确认测试覆盖了待实现能力。
+  - 新增 `src/infrastructure/corruption_isolator.py`，实现基于 Pillow 的坏图校验与日期目录隔离，并把有效候选文件与坏图结果分开返回。
+  - 更新 `src/ui/cli.py`：`run` 现在先执行 Task 5 扫描，再隔离坏图，输出 `pending_inbox_files` 与 `corrupted_inbox_files` 汇总。
+  - 更新 `pyproject.toml`，补充 `Pillow` 运行依赖声明，并同步 `task_plan.md`：勾选 Task 5 / Task 6，阶段 2 状态改为 `in_progress`。
+  - 清理 `src/infrastructure/corruption_isolator.py` 的 `lsp_diagnostics` 告警，补齐 `_ = ...` 接收 `Path.replace()` 返回值。
+  - 重新执行 `python3 -m unittest tests.test_corruption_isolator tests.test_inbox_scanner tests.test_cli_help tests.test_workspace_contract tests.test_db_contract tests.test_config_validation tests.test_lock_manager tests.test_shadow_controller tests.test_workspace_context`，确认相关回归验证全部通过。
+- **创建/修改的文件：**
+  - `tests/test_corruption_isolator.py`
+  - `src/infrastructure/corruption_isolator.py`
+  - `src/ui/cli.py`
+  - `pyproject.toml`
+  - `task_plan.md`
+  - `progress.md`
+
 ## 会话：2026-04-20
 
 ### 阶段 1：Task 4 建立最小验证骨架

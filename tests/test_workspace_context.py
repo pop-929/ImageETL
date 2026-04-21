@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import closing
 import sqlite3
 import tempfile
 import unittest
@@ -52,7 +53,7 @@ class WorkspaceContextLifecycleTest(unittest.TestCase):
                 self.assertTrue(runtime_cfg.metadata_db_path.exists())
                 self.assertGreater(runtime_cfg.metadata_db_path.stat().st_size, 0)
 
-                with sqlite3.connect(runtime_cfg.metadata_db_path) as connection:
+                with closing(sqlite3.connect(runtime_cfg.metadata_db_path)) as connection:
                     rows = cast(
                         list[tuple[str]],
                         list(

@@ -43,12 +43,12 @@
 - **状态：** complete
 
 ### 阶段 2：无 AI 最小整理闭环
-- [ ] Task 5：建立通用扫描层。仅递归扫描 `Inbox`，对白名单格式生成待处理文件集。
-- [ ] Task 6：实现损坏文件隔离。使用 Pillow 校验坏图，并移动到 `_Trash/Corrupted/[Date]/`。
-- [ ] Task 7：实现 xxHash64 与基础去重。优先以文件系统真相判定 DB 命中是否仍有效。
-- [ ] Task 8：实现最小归档动作。将有效文件移动到 `Library/Uncategorized/` 并写入索引。
-- [ ] Task 9：验证无 AI 最小闭环。补齐针对扫描、坏图隔离、去重与归档入库的最小端到端验证。
-- **状态：** pending
+- [x] Task 5：建立通用扫描层。仅递归扫描 `Inbox`，对白名单格式生成待处理文件集。
+- [x] Task 6：实现损坏文件隔离。使用 Pillow 校验坏图，并移动到 `_Trash/Corrupted/[Date]/`。
+- [x] Task 7：实现 xxHash64 与基础去重。优先以文件系统真相判定 DB 命中是否仍有效。
+- [x] Task 8：实现最小归档动作。将有效文件移动到 `Library/Uncategorized/` 并写入索引。
+- [x] Task 9：验证无 AI 最小闭环。补齐针对扫描、坏图隔离、去重与归档入库的最小端到端验证。
+- **状态：** complete
 
 ### 阶段 3：可恢复的高吞吐引擎
 - [ ] Task 10：新增 `maintain` 命令组，并打通维护模式入口。

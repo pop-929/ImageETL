@@ -17,6 +17,10 @@
 - 当前命令面真实存在 `init` / `run` / `info`，其中 `run` 仍是 bootstrap 就绪态入口而非完整整理主流程；`maintain` 仍属于后续里程碑能力。
 - `docs/01_Bootstrap_and_Config.md` 与 `docs/02_Core_Engine_and_Persistence.md` 仍有历史性示例签名，只能作为参考设计，不应再被视为当前接口合同。
 - 当前文档体系可以直接支撑 M1-M3 落地，但 M4 及以后仍需要在 `task_plan.md` 中显式裁剪，不能把目标架构直接当实施合同。
+- Task 7 完成后，`run` 已具备“扫描 -> 坏图隔离 -> xxHash64 基础去重”的最小非 AI 闭环前半段；当前去重严格遵循 `Disk is Truth`：只有当 DB 命中的 `Library/...` 实体在磁盘上真实存在时，才删除 `Inbox` 冗余副本，stale 索引命中则继续保留为 pending，等待未来 `maintain --repair` 收敛。
+- Task 8 完成后，`run` 已具备“扫描 -> 坏图隔离 -> 基础去重 -> 最小归档写索引”的无 AI 最小主线；当前归档严格遵循“先移动、后写库”，并把冲突文件名收敛到 `Library/Uncategorized/` 下的稳定后缀命名，避免覆盖已有实体。
+- 在 Phase 2 最小修正后，低概率但可接受的边界没有再被升级为阻断错误：坏图隔离遇到同日同名目标时仍按 `Path.replace()` 覆盖，但会输出 warning；同批次若出现相同 xxHash64，归档阶段会用 `file_size` 区分“重复候选”与“疑似碰撞”，并通过 warning 明确告知用户，同时把后续文件保留在 `Inbox`。
+- `run` 的 `pending_inbox_files` 语义已收敛为“当前运行结束后，`Inbox` 中仍残留的受支持图片文件数量”，不再使用归档前后数量差值推断，从而避免同批次 defer 场景下的统计失真。
 
 ## 技术决策
 | 决策 | 理由 |
@@ -35,6 +39,9 @@
 | `init` 改为“目录必须已存在且为空” | 比自动创建根目录更符合 Fail-Fast；也避免在错误路径下留下半初始化或误写入内容。 |
 | Task 3 为 `AssetRecord` 增加 attribute-source 前置校验 | 仅靠 `extra="forbid"` 不足以拦住 `from_attributes=True` 的额外字段输入，必须在模型层补一道显式防线。 |
 | Task 4 以“先补测试、若失败再改代码”的方式落地 | 当前代码已具备大部分边界行为，本轮更需要把它们冻结成回归测试，而不是无目的继续改生产实现。 |
+| Task 7 的基础去重只读查库、不写 DB | 当前阶段只需要 xxHash64 + 基础去重判定；索引修复与入库写入分别属于未来的 `maintain --repair` 与 Task 8，不应在 Task 7 提前耦合。 |
+| Task 8 采用“move 后 upsert”最小归档边界 | 这同时满足 `Disk is Truth`、`assets.file_hash` 唯一键约束与当前无 queue 的阶段目标；若写库失败，不回滚文件移动，后续由 `repair` 收敛。 |
+| Phase 2 的低概率覆盖/碰撞边界采用“warning + 保留现有最小行为” | 用户明确接受极低概率坏图覆盖与同批次 hash 异常不做重型保护；当前目标是把风险显式暴露给用户，而不是提前引入更复杂的冲突管理。 |
 
 ## 遇到的问题
 | 问题 | 解决方案 |

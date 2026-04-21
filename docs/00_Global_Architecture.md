@@ -1,9 +1,19 @@
 # 00_Global_Architecture
 
-- **Version**: 2.2.3 (Power User Edition)
-- ​**Status**: Final
-- **Ref**: ImageETL SRS v2.2
+- **Version**: 2.4.0 (Power User Edition)
+- **Status**: Current
+- **Ref**: ImageETL SRS v2.3
 - ​**Author**: AI Architectural Strategist
+
+## 0. 文档分工与执行真相 (Document Roles)
+
+- `docs/需求规格说明书 (SRS).md`：定义产品范围、功能需求与约束边界。
+- `docs/00_Global_Architecture.md`：定义稳定架构、核心数据流与跨阶段 ADR；**不再承担当前实施顺序维护**。
+- `docs/01_Bootstrap_and_Config.md`：保留 Phase 1 的设计意图、接口契约与历史背景，不承担任务跟踪。
+- `docs/02_Core_Engine_and_Persistence.md`：保留 Phase 2 的设计意图、接口契约与历史背景，不承担任务跟踪。
+- 项目根目录的 `task_plan.md`、`progress.md`、`findings.md`：分别负责当前实施顺序、执行进度与关键发现。
+- 判定规则：当前实现行为以可执行代码为准；当前里程碑顺序、任务状态与阶段裁剪以 `task_plan.md` 为准；phase 文档用于保存设计意图和细节参考。
+- `docs/01_Bootstrap_and_Config.md` 与 `docs/02_Core_Engine_and_Persistence.md` 仅保留参考设计价值；其中的接口签名、示例代码和流程图若与 `src/` 不一致，一律以代码为准。
 
 ## 1. 架构愿景 (Architectural Vision)
 
@@ -51,7 +61,7 @@
 
 ## 3. 系统顶层结构 (Top-Level Structure)
 
-采用  **“六边形架构” (Hexagonal)**  的变体，核心在于将“具体的业务场景”与“通用的基础设施”彻底分离。
+采用  **“六边形架构” (Hexagonal)**  的变体，核心在于将“具体的业务场景”与“通用的基础设施”彻底分离。以下目录是**目标稳定架构**；当前代码只实现了其中的 bootstrap/runtime/core engine 子集，未落地模块的推进顺序由 `task_plan.md` 维护。
 
 ```
 src/
@@ -143,70 +153,41 @@ graph LR
     end
 ```
 
-## 5. 演进路线图 (Detailed Evolution Roadmap)
+## 5. 交付边界与分阶段原则 (Delivery Boundaries)
 
-基于“先骨架，后血肉，再大脑”的原则，我们将项目拆分为 6 个可独立验收的阶段。
+当前交付策略遵循“**先边界、后闭环、先恢复、再扩展场景与交互层**”的顺序，但**详细里程碑、任务拆解与当前状态一律由 `task_plan.md` 维护**。本节只保留不会频繁波动的交付原则。
 
-### Phase 1: The Bootstrap (骨架与配置)
+### 5.1 固定交付原则
 
-- ​**目标**: 跑通 CLI 入口，验证环境约束，建立配置系统。
-- ​**功能**:
+1. **M1-M3 优先于后续能力扩展**
 
-  - ​`init`​: 创建 `.image_etl`​ 目录结构和 `config.yaml`。
-  - ​`run`: 加载配置，检测硬件 (CUDA/OpenVINO)，检测 Lock 文件。
-  - ​**TUI**​: 引入 `Rich`，打印彩色的启动 Banner 和配置摘要。
-- ​**验收**​: 执行 `python main.py run` 能正确读取配置并打印 "System Ready"，若硬件不匹配则红字报错退出。
+   - 在 bootstrap / workspace / lock / shadow / schema / minimal ingest / repair 没有收敛前，不引入复杂场景与 UI 扩展。
+   - 这保证了 `Disk is Truth`、Fail-Fast、workspace portability 这些基础契约不会在后期返工。
 
-### Phase 2: The Core Engine (数据与持久化)
+2. **恢复能力先于高吞吐能力**
 
-- ​**目标**: 建立 DB 连接管理与 Shadow Mode 逻辑。
-- ​**功能**:
+   - `maintain --repair` 必须早于完整的 write-behind 队列落地。
+   - 原因是最终一致性允许 DB 滞后于文件系统，必须先提供收敛路径，才能安全提高吞吐。
 
-  - 实现 `WorkspaceContext` 单例。
-  - 实现 `db.py`​: SQLite 连接池，Schema 初始化 (`assets` 表)。
-  - 实现 Shadow Mode 的启动复制与退出回写逻辑。
-- ​**验收**​: 开启 `--shadow-mode` 后，能在 Temp 目录看到 DB 副本；程序退出后，Workspace 中的 DB 被正确更新。
+3. **验证随里程碑前移，而不是延后到收尾阶段**
 
-### Phase 3: The Mover (物理引擎)
+   - 锁冲突、shadow 冲突、路径约束、配置校验、repair 基础行为等必须随对应里程碑同步验收。
+   - 测试与验证不是单独的尾声阶段，而是每个关键边界冻结时的配套产物。
 
-- ​**目标**: 实现高吞吐的文件摄入与去重（无 AI）。
-- ​**功能**:
+4. **场景按复杂度逐步扩展**
 
-  - ​`IngestBuffer`: 扫描 Inbox，生成文件列表。
-  - ​`Hashing`: 多线程计算 xxHash64。
-  - ​`fs.py`: 实现原子移动和重命名。
-  - ​`Queue`: 实现 Write-Behind 写入队列。
-- ​**验收**​: 能够将 Inbox 中的 1000 张图片移动到 `Library/Uncategorized`（临时目录），并在 DB 中建立索引，且去重逻辑生效。
+   - 先完成无 AI 最小闭环，再完成最小 AI runtime + 单场景落地。
+   - Anime 是第一个落地主场景；Coser 与 Agency 作为后续能力递进，不应与第一条 AI 主线同时推进。
 
-### Phase 4: The Brain (AI 集成)
+5. **运维命令分层落地**
 
-- ​**目标**: 赋予系统视觉理解能力。
-- ​**功能**:
+   - `maintain --repair` 属于主线恢复能力。
+   - `maintain --reindex`、`maintain --hardlink` 属于建立在向量与派生视图之上的后续运维能力。
 
-  - 集成 `ONNX Runtime`。
-  - 封装 CLIP (ViT-B-32) 和 ArcFace 模型。
-  - 实现 `inference.py` 的 Factory 模式，根据 Config 加载模型。
-- ​**验收**: 能够对图片输出 Vector Embedding 和 Tags 列表。
+### 5.2 当前适用范围说明
 
-### Phase 5: The Scenarios (业务落地)
-
-- ​**目标**: 实现三大核心场景的特化逻辑。
-- ​**分步**:
-
-  - ​**5.1 Anime Pipeline**: 实现基于 Tag 的层级分类规则 (Tier 1/2/3)。
-  - ​**5.2 Coser Pipeline**: 实现 MinHash 套图比对与“优胜劣汰”逻辑。
-  - ​**5.3 Agency Pipeline**: 实现目录解析与软链接生成。
-- ​**验收**: 针对三个测试数据集，文件被正确归档到对应的文件夹结构中。
-
-### Phase 6: Reliability (运维与修复)
-
-- ​**目标**: 闭环“最终一致性”模型。
-- ​**功能**:
-
-  - ​`maintain --repair`: 扫描 Library，修补 DB 缺失记录，清理“幽灵”记录。
-  - ​`maintain --reindex`: 触发 AI 模型版本升级后的重算。
-  - ​`maintain --hardlink`: 解决 SRS 3.3 Mode C 中使用硬链接 (Hard Links) 导致的文件删除不同步问题
-- ​**验收**​: 手动删除 DB 后，运行 `repair` 能完全根据磁盘文件重建 DB。
+- 以当前代码真相来看，文档体系已经足以直接支撑 **M1-M3** 的推进。
+- 从 **M4** 起，仍属于目标架构主导区，必须由 `task_plan.md` 显式裁剪范围后再实施，避免把“目标架构”误当成“当前实施合同”。
 
 ## 6. 架构决策记录 (ADR Matrix)
 

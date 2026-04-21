@@ -12,7 +12,9 @@ dependencies = [
     "typer>=0.12,<1",
     "PyYAML>=6,<7",
     "pydantic>=2,<3",
+    "Pillow>=10,<12",
     "SQLAlchemy>=2,<3",
+    "xxhash>=3,<4",
 ]
 
 [tool.setuptools.packages.find]

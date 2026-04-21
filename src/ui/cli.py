@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import os
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import uuid4
@@ -16,7 +17,11 @@ from ..core.config import (
 )
 from ..core.context import WorkspaceContext
 from ..core.workspace_contract import ensure_init_target_ready
-from ..infrastructure.system import HardwareCheck, LockManager
+from ..infrastructure.archive_indexer import archive_pending_files
+from ..infrastructure.corruption_isolator import isolate_corrupted_files
+from ..infrastructure.deduplication import isolate_duplicates
+from ..infrastructure.inbox_scanner import SUPPORTED_INBOX_EXTENSIONS, scan_inbox
+from ..infrastructure.system import LockManager
 
 
 app = typer.Typer(
@@ -92,6 +97,25 @@ def run(
     )
 
     with WorkspaceContext.bootstrap(runtime_cfg) as context:
+        if context.db_manager is None:
+            raise RuntimeError("db_manager 未初始化，无法执行基础去重。")
+
+        scan_result = scan_inbox(context.runtime.workspace_root)
+        isolation_result = isolate_corrupted_files(
+            context.runtime.workspace_root,
+            scan_result,
+        )
+        deduplication_result = isolate_duplicates(
+            context.runtime.workspace_root,
+            isolation_result.pending_files,
+            db_manager=context.db_manager,
+        )
+        archive_result = archive_pending_files(
+            context.runtime.workspace_root,
+            deduplication_result.pending_files,
+            db_manager=context.db_manager,
+        )
+
         typer.echo("Phase 2 System Ready")
         typer.echo(f"workspace_root: {context.runtime.workspace_root}")
         typer.echo(f"scenario: {context.app.workspace.scenario.value}")
@@ -101,6 +125,10 @@ def run(
         typer.echo(f"ai_concurrency: {context.runtime.ai_concurrency}")
         typer.echo(f"metadata_db_path: {context.runtime.metadata_db_path}")
         typer.echo(f"active_db_path: {context.active_db_path}")
+        typer.echo(f"pending_inbox_files: {_count_supported_inbox_files(context.runtime.workspace_root)}")
+        typer.echo(f"corrupted_inbox_files: {len(isolation_result.corrupted_files)}")
+        typer.echo(f"duplicate_inbox_files: {len(deduplication_result.duplicate_files)}")
+        typer.echo(f"archived_inbox_files: {len(archive_result.archived_files)}")
 
 
 @app.command()
@@ -147,6 +175,21 @@ def info(
         typer.echo(f"shadow_mode: {context.runtime.shadow_mode}")
         typer.echo(f"ai_concurrency: {context.runtime.ai_concurrency}")
         typer.echo(f"lock_file_exists: {context.runtime.lock_file_path.exists()}")
+
+
+def _count_supported_inbox_files(workspace_root: Path) -> int:
+    """统计当前 `Inbox` 中仍残留的受支持图片文件数量。"""
+
+    inbox_root = workspace_root / "Inbox"
+    total = 0
+
+    for current_root, _dirnames, filenames in os.walk(inbox_root):
+        current_dir = Path(current_root)
+        for filename in filenames:
+            if (current_dir / filename).suffix.lower() in SUPPORTED_INBOX_EXTENSIONS:
+                total += 1
+
+    return total
 
 
 def main() -> None:

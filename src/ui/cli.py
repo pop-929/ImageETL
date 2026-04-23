@@ -16,12 +16,14 @@ from ..core.config import (
     build_default_app_config,
 )
 from ..core.context import WorkspaceContext
+from ..core.exceptions import MaintenanceActionPendingError
 from ..core.workspace_contract import ensure_init_target_ready
 from ..infrastructure.archive_indexer import archive_pending_files
 from ..infrastructure.corruption_isolator import isolate_corrupted_files
 from ..infrastructure.deduplication import isolate_duplicates
 from ..infrastructure.inbox_scanner import SUPPORTED_INBOX_EXTENSIONS, scan_inbox
 from ..infrastructure.system import LockManager
+from ..pipelines.maintenance import MaintenanceAction, run_maintenance_action
 
 
 app = typer.Typer(
@@ -175,6 +177,64 @@ def info(
         typer.echo(f"shadow_mode: {context.runtime.shadow_mode}")
         typer.echo(f"ai_concurrency: {context.runtime.ai_concurrency}")
         typer.echo(f"lock_file_exists: {context.runtime.lock_file_path.exists()}")
+
+
+@app.command()
+def maintain(
+    target: Annotated[Path, typer.Argument(help="Workspace path")],
+    device: Annotated[
+        Literal["cpu", "cuda", "openvino"],
+        typer.Option(help="Inference backend"),
+    ] = "cpu",
+    ai_concurrency: Annotated[int, typer.Option(help="AI inference concurrency")] = 1,
+    shadow_mode: Annotated[bool, typer.Option(help="Enable shadow database mode")] = False,
+    repair: Annotated[bool, typer.Option("--repair", help="Repair the workspace index")] = False,
+    reindex: Annotated[bool, typer.Option("--reindex", help="Rebuild derived indexes")] = False,
+    hardlink: Annotated[bool, typer.Option("--hardlink", help="Refresh hardlink view")] = False,
+) -> None:
+    """执行维护命令的动作选择与占位分发。"""
+
+    action = _resolve_maintenance_action(repair=repair, reindex=reindex, hardlink=hardlink)
+    runtime_cfg = RuntimeConfig(
+        workspace_root=target,
+        device=device,
+        shadow_mode=shadow_mode,
+        ai_concurrency=ai_concurrency,
+    )
+
+    try:
+        with WorkspaceContext.bootstrap(runtime_cfg) as context:
+            try:
+                run_maintenance_action(action, context)
+            except MaintenanceActionPendingError as exc:
+                typer.echo(str(exc), err=True)
+                raise typer.Exit(code=1) from exc
+    except typer.Exit:
+        raise
+
+
+def _resolve_maintenance_action(
+    *,
+    repair: bool,
+    reindex: bool,
+    hardlink: bool,
+) -> MaintenanceAction:
+    """校验并解析唯一的维护动作。"""
+
+    selected_actions = [
+        action
+        for action, enabled in (
+            (MaintenanceAction.REPAIR, repair),
+            (MaintenanceAction.REINDEX, reindex),
+            (MaintenanceAction.HARDLINK, hardlink),
+        )
+        if enabled
+    ]
+
+    if len(selected_actions) != 1:
+        raise typer.BadParameter("必须且只能指定一个维护动作: --repair、--reindex 或 --hardlink")
+
+    return selected_actions[0]
 
 
 def _count_supported_inbox_files(workspace_root: Path) -> int:

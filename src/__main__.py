@@ -89,6 +89,7 @@ def _print_minimal_help(missing_dependencies: Sequence[str]) -> None:
             "  init  初始化工作区骨架。",
             "  run   启动 bootstrap 就绪态运行入口。",
             "  info  输出工作区与运行时诊断信息。",
+            "  maintain  维护工作区索引与派生数据。",
             "",
             f"Missing runtime dependencies: {dependency_text}",
             "Install project dependencies declared in pyproject.toml to get full Typer/Rich help output.",

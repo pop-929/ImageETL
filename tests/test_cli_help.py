@@ -22,6 +22,7 @@ class CliHelpSmokeTest(unittest.TestCase):
         self.assertIn("init", result.stdout)
         self.assertIn("run", result.stdout)
         self.assertIn("info", result.stdout)
+        self.assertIn("maintain", result.stdout)
 
     def test_package_entry_help_starts_successfully(self) -> None:
         """`python3 -m src --help` 应该成功返回帮助输出。"""
@@ -33,6 +34,7 @@ class CliHelpSmokeTest(unittest.TestCase):
         self.assertIn("init", result.stdout)
         self.assertIn("run", result.stdout)
         self.assertIn("info", result.stdout)
+        self.assertIn("maintain", result.stdout)
 
     def _run_cli(self, *args: str) -> subprocess.CompletedProcess[str]:
         """运行 CLI 子进程并捕获输出。"""

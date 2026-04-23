@@ -122,3 +122,15 @@ class DatabaseConnectionError(WorkspaceBootstrapError):
         super().__init__(message)
         self.db_path = db_path
         self.detail = detail
+
+
+class MaintenanceActionPendingError(ImageETLError):
+    """维护动作尚未实现，当前仅保留占位分发。"""
+
+    def __init__(self, action: str, detail: str | None = None) -> None:
+        message = f"维护动作暂未实现: {action}。"
+        if detail:
+            message = f"{message} {detail}"
+        super().__init__(message)
+        self.action = action
+        self.detail = detail

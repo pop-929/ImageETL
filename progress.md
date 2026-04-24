@@ -1,5 +1,57 @@
 # 进度日志
 
+## 会话：2026-04-24（Task 10 / Task 11）
+
+### 阶段 3：Task 10 新增 maintain 命令组
+- **状态：** complete
+- **执行的操作：**
+  - 打通 `maintain` 命令入口，复用 `WorkspaceContext` 提供的 bootstrap、锁管理与 shadow 生命周期。
+  - 更新 `src/__main__.py` 与 `tests/test_cli_help.py`，确保根入口与包入口的 help 都能稳定暴露 `maintain`。
+  - 新增 `src/pipelines/maintenance.py` 与 `src/core/exceptions.py`，把 `repair`、`reindex`、`hardlink` 收敛到统一维护动作分发，并为未实现动作提供明确占位异常。
+  - 新增 `tests/test_maintain_cli.py`，冻结维护动作 flag 互斥、统一 bootstrap 复用、占位失败信息和锁释放行为。
+- **创建/修改的文件：**
+  - `src/__main__.py`
+  - `src/core/exceptions.py`
+  - `src/pipelines/maintenance.py`
+  - `src/ui/cli.py`
+  - `tests/test_cli_help.py`
+  - `tests/test_maintain_cli.py`
+  - `docs/superpowers/plans/2026-04-23-task-10-maintain-entry.md`
+
+### 阶段 3：Task 11 实现 maintain --repair
+- **状态：** complete
+- **执行的操作：**
+  - 新增 `src/infrastructure/library_repair.py`，实现从 `Library` 磁盘真相同步到 DB 的核心逻辑。
+  - `maintain --repair` 现在会扫描 `Library` 真相，并在 `agency` 场景下排除 `Library/Model` 视图目录，按 xxHash64 匹配资产。
+  - 修复规则：
+    - 路径漂移：若 hash 命中但路径不同，更新 DB 路径。
+    - 恢复正常：若 hash 命中且状态非 `NORMAL`，恢复为 `NORMAL`。
+    - 标记删除：若磁盘无匹配 hash，将 DB 记录标记为 `DELETED`。
+    - 缺失入库：若磁盘存在新文件但 DB 无记录，按空 `meta_json` 插入新行。
+    - 保持元数据：更新已有记录时，完整保留原有的 `meta_json`。
+    - Agency 排除：`Library/Model` 目录不参与真相扫描；预存的模型行若无真实非 Model 资产承接则标记为 `DELETED`，若有真实同 hash 资产则重定向到真实资产路径。
+    - 规范路径抉择：同 hash 对应多个物理文件时，优先保留 DB 已存在的合法路径，否则按词典序最小者为准。
+  - 任务不触碰 `asset_vectors` 表，仅维护 `assets` 主索引一致性。
+  - `src/pipelines/maintenance.py` 中的 `REPAIR` 已接入真实 repair 引擎；`reindex` 与 `hardlink` 仍保持明确占位失败。
+  - `src/ui/cli.py` 为成功的 `maintain --repair` 增加单行 repair 摘要输出，报告 `scanned_files`、`new_assets`、`restored_assets`、`updated_paths`、`marked_deleted`。
+  - 修复 CLI 测试 helper 中的 SQLite 连接泄露：将测试查询改为显式关闭连接，消除 strict `ResourceWarning` 报错。
+- **验证证据：**
+  - 执行：`python3 -m unittest tests.test_library_repair tests.test_maintain_cli -v`
+    - 结果：20/20 passed（覆盖了路径修复、状态恢复、DELETED 标记、新文件入库、Agency 排除、规范路径选择等场景）。
+  - 执行：`python3 -m unittest tests.test_cli_help tests.test_workspace_contract tests.test_workspace_context tests.test_db_contract tests.test_deduplication tests.test_archive_indexer tests.test_end_to_end_no_ai_loop -v`
+    - 结果：23/23 passed（全量回归验证）。
+  - 执行：`python3 -W error::ResourceWarning -m unittest tests.test_library_repair tests.test_maintain_cli tests.test_workspace_context tests.test_db_contract tests.test_deduplication tests.test_archive_indexer tests.test_end_to_end_no_ai_loop`
+    - 结果：36/36 passed（确认无连接泄露与资源警告）。
+- **创建/修改的文件：**
+  - `src/infrastructure/library_repair.py`
+  - `src/pipelines/maintenance.py`
+  - `src/ui/cli.py`
+  - `tests/test_library_repair.py`
+  - `tests/test_maintain_cli.py`
+  - `task_plan.md`
+  - `progress.md`
+  - `findings.md`
+
 ## 会话：2026-04-21（Task 9）
 
 ### 阶段 2：Phase 2 最小 warning 策略收敛

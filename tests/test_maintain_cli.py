@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from contextlib import closing
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from typing import cast
 from unittest.mock import patch
 
 from click.testing import Result
@@ -10,12 +13,42 @@ from typer.testing import CliRunner
 
 from src.core.config import RuntimeConfig
 from src.core.context import WorkspaceContext
+from src.domain.models import AssetStatus
+from src.infrastructure.deduplication import compute_xxhash64
+from src.infrastructure.library_repair import RepairResult
 from src.pipelines.maintenance import MaintenanceAction
+from src.pipelines.maintenance import run_maintenance_action
 from src.ui.cli import app
 
 
 class MaintainCliRegressionTest(unittest.TestCase):
     """验证 Task 2 的维护命令参数校验与占位分发。"""
+
+    def test_run_maintenance_action_repair_delegates_to_library_repairer(self) -> None:
+        """`REPAIR` 应委托给 `LibraryRepairer` 并返回 repair 统计结果。"""
+
+        expected_context = cast(WorkspaceContext, object())
+        expected_result = RepairResult(
+            scanned_files=7,
+            new_assets=2,
+            restored_assets=1,
+            updated_paths=3,
+            marked_deleted=4,
+        )
+        repairer_calls: list[object] = []
+
+        class _Repairer:
+            def __init__(self, context: object) -> None:
+                repairer_calls.append(context)
+
+            def run(self) -> RepairResult:
+                return expected_result
+
+        with patch("src.pipelines.maintenance.LibraryRepairer", _Repairer, create=True):
+            result = run_maintenance_action(MaintenanceAction.REPAIR, expected_context)  # type: ignore[arg-type]
+
+        self.assertIs(result, expected_result)
+        self.assertEqual(repairer_calls, [expected_context])
 
     def test_maintain_requires_exactly_one_action_flag(self) -> None:
         """缺少维护动作时应返回参数错误。"""
@@ -46,6 +79,13 @@ class MaintainCliRegressionTest(unittest.TestCase):
             workspace_root.mkdir()
 
             expected_context = object()
+            expected_result = RepairResult(
+                scanned_files=7,
+                new_assets=2,
+                restored_assets=1,
+                updated_paths=3,
+                marked_deleted=4,
+            )
             bootstrap_calls: list[RuntimeConfig] = []
             dispatcher_calls: list[tuple[MaintenanceAction, object]] = []
 
@@ -65,8 +105,9 @@ class MaintainCliRegressionTest(unittest.TestCase):
                 bootstrap_calls.append(runtime_cfg)
                 return _BootstrapContext()
 
-            def _dispatch(action: MaintenanceAction, context: object) -> None:
+            def _dispatch(action: MaintenanceAction, context: object) -> RepairResult:
                 dispatcher_calls.append((action, context))
+                return expected_result
 
             with patch("src.ui.cli.WorkspaceContext.bootstrap", side_effect=_bootstrap), patch(
                 "src.ui.cli.run_maintenance_action", side_effect=_dispatch
@@ -78,6 +119,7 @@ class MaintainCliRegressionTest(unittest.TestCase):
             self.assertEqual(len(dispatcher_calls), 1)
             self.assertEqual(dispatcher_calls[0][0].value, "repair")
             self.assertIs(dispatcher_calls[0][1], expected_context)
+            self._assert_repair_summary(result, expected_result)
 
     def test_maintain_repair_uses_real_bootstrap_on_valid_workspace(self) -> None:
         """`maintain --repair` 在合法工作区上应真实进入 bootstrap。"""
@@ -88,9 +130,55 @@ class MaintainCliRegressionTest(unittest.TestCase):
 
             result = self._run_cli("maintain", str(workspace_root), "--repair")
 
-            self.assertEqual(result.exit_code, 1, msg=self._format_failure(result))
-            self.assertIn("repair 维护逻辑", result.stderr)
-            self.assertIn("Task 11", result.stderr)
+            self.assertEqual(result.exit_code, 0, msg=self._format_failure(result))
+            self._assert_repair_summary(
+                result,
+                RepairResult(
+                    scanned_files=0,
+                    new_assets=0,
+                    restored_assets=0,
+                    updated_paths=0,
+                    marked_deleted=0,
+                ),
+            )
+            self.assertFalse((workspace_root / ".image_etl" / ".lock").exists())
+
+    def test_maintain_repair_indexes_real_library_file_through_real_bootstrap(self) -> None:
+        """`maintain --repair` 应通过真实 bootstrap 将缺失的 Library 文件写入索引。"""
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            workspace_root = Path(temp_dir) / "workspace"
+            self._build_workspace(workspace_root)
+
+            library_file = workspace_root / "Library" / "Albums" / "fresh.bin"
+            library_file.parent.mkdir(parents=True, exist_ok=True)
+            _ = library_file.write_bytes(b"fresh-binary")
+            expected_hash = compute_xxhash64(library_file)
+
+            result = self._run_cli("maintain", str(workspace_root), "--repair")
+
+            self.assertEqual(result.exit_code, 0, msg=self._format_failure(result))
+            self._assert_repair_summary(
+                result,
+                RepairResult(
+                    scanned_files=1,
+                    new_assets=1,
+                    restored_assets=0,
+                    updated_paths=0,
+                    marked_deleted=0,
+                ),
+            )
+            self.assertEqual(
+                self._fetch_asset_rows(workspace_root),
+                [
+                    (
+                        expected_hash,
+                        "Library/Albums/fresh.bin",
+                        int(AssetStatus.NORMAL),
+                        "{}",
+                    )
+                ],
+            )
             self.assertFalse((workspace_root / ".image_etl" / ".lock").exists())
 
     def test_maintain_reindex_reports_action_specific_placeholder(self) -> None:
@@ -141,16 +229,44 @@ class MaintainCliRegressionTest(unittest.TestCase):
         for relative_dir in required_dirs:
             (workspace_root / relative_dir).mkdir(parents=True, exist_ok=True)
 
-        (workspace_root / ".image_etl" / "config.yaml").write_text(
-            "workspace:\n"
-            "  version: '1.0'\n"
-            "  name: demo\n"
-            "  uid: demo1234\n"
-            "  scenario: anime\n"
-            "  created_at: '2026-04-20T00:00:00+00:00'\n",
+        _ = (workspace_root / ".image_etl" / "config.yaml").write_text(
+            "\n".join(
+                (
+                    "workspace:",
+                    "  version: '1.0'",
+                    "  name: demo",
+                    "  uid: demo1234",
+                    "  scenario: anime",
+                    "  created_at: '2026-04-20T00:00:00+00:00'",
+                )
+            )
+            + "\n",
             encoding="utf-8",
         )
         (workspace_root / ".image_etl" / "metadata.db").touch()
+
+    def _fetch_asset_rows(self, workspace_root: Path) -> list[tuple[str, str, int, str]]:
+        """读取当前 metadata.db 中的资产行，供 CLI 集成断言复用。"""
+
+        db_path = workspace_root / ".image_etl" / "metadata.db"
+        with closing(sqlite3.connect(db_path)) as connection:
+            rows_raw = connection.execute(
+                "SELECT file_hash, file_path, status, meta_json FROM assets ORDER BY id"
+            ).fetchall()
+        rows = cast(list[tuple[str, str, int, str]], rows_raw)
+
+        return [(file_hash, file_path, status, meta_json) for file_hash, file_path, status, meta_json in rows]
+
+    def _assert_repair_summary(self, result: Result, expected: RepairResult) -> None:
+        """断言 CLI 输出了 repair 结果的精简统计摘要。"""
+
+        self.assertEqual(result.stderr, "")
+        self.assertIn("Repair summary", result.stdout)
+        self.assertIn(f"scanned_files={expected.scanned_files}", result.stdout)
+        self.assertIn(f"new_assets={expected.new_assets}", result.stdout)
+        self.assertIn(f"restored_assets={expected.restored_assets}", result.stdout)
+        self.assertIn(f"updated_paths={expected.updated_paths}", result.stdout)
+        self.assertIn(f"marked_deleted={expected.marked_deleted}", result.stdout)
 
     def _format_failure(self, result: Result) -> str:
         """在断言失败时输出完整上下文。"""

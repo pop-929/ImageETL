@@ -4,7 +4,7 @@
 在不偏离 SRS 与顶层架构的前提下，按“先边界、后闭环、先恢复、再扩展场景与交互层”的顺序推进 ImageETL 落地，并用持久化文件持续追踪执行状态。
 
 ## 当前阶段
-阶段 1：运行基线与核心边界
+阶段 3：可恢复的高吞吐引擎
 
 ## 执行真相与文档分工
 - 当前实现行为以可执行代码为准。
@@ -18,9 +18,9 @@
 | 里程碑 | 范围 | 状态 |
 | -- | -- | -- |
 | M0 | 计划与文档固化 | complete |
-| M1 | 运行基线与核心边界 | in_progress |
-| M2 | 无 AI 最小整理闭环 | pending |
-| M3 | 可恢复的高吞吐引擎 | pending |
+| M1 | 运行基线与核心边界 | complete |
+| M2 | 无 AI 最小整理闭环 | complete |
+| M3 | 可恢复的高吞吐引擎 | in_progress |
 | M4 | 最小 AI Runtime 与 Anime 主线 | pending |
 | M5 | Coser 场景落地 | pending |
 | M6 | Agency 场景与派生视图 | pending |
@@ -51,12 +51,12 @@
 - **状态：** complete
 
 ### 阶段 3：可恢复的高吞吐引擎
-- [ ] Task 10：新增 `maintain` 命令组，并打通维护模式入口。
-- [ ] Task 11：实现 `maintain --repair`。支持按磁盘真相修复路径漂移、重建索引和标记 `DELETED`。
+- [x] Task 10：新增 `maintain` 命令组，并打通维护模式入口。
+- [x] Task 11：实现 `maintain --repair`。支持按磁盘真相修复路径漂移、重建索引和标记 `DELETED`。
 - [ ] Task 12：引入 `PersistenceQueue` 与 single writer actor。
 - [ ] Task 13：打通 shutdown 一致性流程。停止接收任务、排空队列、释放 DB、提交 shadow、释放锁。
 - [ ] Task 14：验证恢复与异常路径。覆盖 `repair`、异常退出后的收敛、queue 排空与 teardown 顺序。
-- **状态：** pending
+- **状态：** in_progress
 
 ### 阶段 4：最小 AI Runtime 与 Anime 主线
 - [ ] Task 15：提炼统一文件系统动作层。抽象原子移动、重命名、Trash 路径生成与决策模型。

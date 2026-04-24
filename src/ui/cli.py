@@ -22,6 +22,7 @@ from ..infrastructure.archive_indexer import archive_pending_files
 from ..infrastructure.corruption_isolator import isolate_corrupted_files
 from ..infrastructure.deduplication import isolate_duplicates
 from ..infrastructure.inbox_scanner import SUPPORTED_INBOX_EXTENSIONS, scan_inbox
+from ..infrastructure.library_repair import RepairResult
 from ..infrastructure.system import LockManager
 from ..pipelines.maintenance import MaintenanceAction, run_maintenance_action
 
@@ -205,10 +206,11 @@ def maintain(
     try:
         with WorkspaceContext.bootstrap(runtime_cfg) as context:
             try:
-                run_maintenance_action(action, context)
+                result = run_maintenance_action(action, context)
             except MaintenanceActionPendingError as exc:
                 typer.echo(str(exc), err=True)
                 raise typer.Exit(code=1) from exc
+            typer.echo(_format_repair_summary(result))
     except typer.Exit:
         raise
 
@@ -235,6 +237,18 @@ def _resolve_maintenance_action(
         raise typer.BadParameter("必须且只能指定一个维护动作: --repair、--reindex 或 --hardlink")
 
     return selected_actions[0]
+
+
+def _format_repair_summary(result: RepairResult) -> str:
+    """格式化 repair 结果为单行精简摘要。"""
+
+    return (
+        f"Repair summary: scanned_files={result.scanned_files}, "
+        f"new_assets={result.new_assets}, "
+        f"restored_assets={result.restored_assets}, "
+        f"updated_paths={result.updated_paths}, "
+        f"marked_deleted={result.marked_deleted}"
+    )
 
 
 def _count_supported_inbox_files(workspace_root: Path) -> int:
